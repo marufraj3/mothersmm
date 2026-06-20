@@ -1,0 +1,114 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Admin Settings ───────────────────────────────────────────────────
+model AdminSetting {
+  id        String   @id @default("singleton")
+  apiKeyHash String  // hash of admin login API key (never store plaintext)
+  // mothersmm panel connection
+  mothersmmApiKey  String?  // stored plaintext (used for server-side API calls)
+  mothersmmBaseUrl String   @default("https://mothersmm.com/adminapi/v2")
+  // brand
+  panelName    String  @default("MotherSMM")
+  panelDomain  String?
+  // bot identity
+  botName      String  @default("MotherSMM AI Assistant")
+  widgetIconUrl String?
+  buttonIcon   String  @default("chat") // chat | message | headset | robot | heart | zap | help
+  buttonShape  String  @default("circle") // circle | rounded | squircle | hexagon | diamond | bubble
+  brandColor   String  @default("#6c5ce7")
+  // greeting
+  greetingMessage String @default("Welcome to MotherSMM AI Assistant! How can I help you today?")
+  greetingIntervalHours Int @default(24)
+  showGreeting  Boolean @default(true)
+  // suggestions
+  suggestionsJson String @default("[]") // JSON array of {text}
+  // behavior
+  defaultLang   String  @default("en")
+  collectFeedback Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─── Public Widget Keys ───────────────────────────────────────────────
+// Each `data-key` from <script ... data-key="..."> maps to one Widget
+model Widget {
+  id          String   @id @default(cuid())
+  publicKey   String   @unique // the data-key value (e.g. "mothersmm2026")
+  label       String   @default("Main Widget")
+  // optional per-widget overrides; null = inherit global settings
+  botName     String?
+  brandColor  String?
+  greetingMessage String?
+  allowedOrigins String? // comma-separated domain whitelist (CORS)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  conversations Conversation[]
+}
+
+// ─── Service Pricing FAQ ──────────────────────────────────────────────
+// mothersmm Admin API has no /services endpoint, so admin can enter
+// curated pricing entries here that the bot can search.
+model PricingEntry {
+  id          String   @id @default(cuid())
+  category    String   // e.g. "Instagram Followers"
+  serviceName String   // e.g. "Instagram Real Followers [Max 50K]"
+  serviceId   Int?     // optional mothersmm service_id for linking
+  pricePer1000 Float   // price in panel currency per 1000 units
+  minOrder    Int      @default(10)
+  maxOrder    Int      @default(50000)
+  averageTime String   @default("0-1 hours")
+  description String?
+  tags        String?  // comma-separated searchable keywords
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ─── Chat Conversations ───────────────────────────────────────────────
+model Conversation {
+  id           String   @id @default(cuid())
+  widgetId     String
+  widget       Widget   @relation(fields: [widgetId], references: [id], onDelete: Cascade)
+  sessionToken String   @unique // public session token sent to widget
+  visitorIp    String?
+  visitorLang  String?
+  visitorUserAgent String?
+  visitorCountry String?
+  // optional identity provided by user (e.g. "I'm user john")
+  claimedUsername String?
+  // summary
+  messageCount Int      @default(0)
+  feedbackScore Int     @default(0) // sum of +1/-1
+  lastMessageAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  messages Message[]
+}
+
+model Message {
+  id            String   @id @default(cuid())
+  conversationId String
+  conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role          String   // 'user' | 'assistant' | 'system'
+  content       String
+  // metadata
+  toolsUsed     String?  // JSON array of tool names invoked
+  feedback      Int?     // +1 (👍) | -1 (👎) | null
+  latencyMs     Int?
+  createdAt     DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+}
